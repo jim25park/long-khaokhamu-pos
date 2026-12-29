@@ -2,7 +2,7 @@
  * 앱 껍데기(HTML/CSS/JS/폰트/아이콘)를 캐시하고, 인터넷이 없어도 앱이 열리도록 한다.
  * 데이터 저장은 브라우저 localStorage + IndexedDB 몫이며, 웹훅 백업(POST)은 가로채지 않는다.
  */
-const CACHE = 'kaokhamu-pos-v3';
+const CACHE = 'kaokhamu-pos-v4';
 const PRECACHE = [
   './',
   './index.html',

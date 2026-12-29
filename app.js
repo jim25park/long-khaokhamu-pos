@@ -233,6 +233,20 @@ const TABLE_SHAPES = {
 };
 const TABLE_SHAPE_ORDER = ['sq2', 'sq4', 'rect6', 'round'];
 function tableShape(t) { return TABLE_SHAPES[t && t.shape] || TABLE_SHAPES.sq4; }
+/* 크기(%) 안전 범위 — 바닥(홀) 대비 가로·세로 비율 */
+const TABLE_SIZE_LIMITS = { w: [8, 55], h: [8, 55] };
+const ZONE_SIZE_LIMITS = { w: [6, 95], h: [6, 95] };
+function defaultZones() {
+  return {
+    kitchen: { x: 72.6, y: 3, w: 25.4, h: 21.5, labelKo: '주방', labelTh: 'ครัว · อาหารออกที่นี่' },
+    entrance: { x: 2.6, y: 86.5, w: 14, h: 9, labelKo: '입구', labelTh: 'ทางเข้า' }
+  };
+}
+/* 주방·입구 구역 프리셋 — 가게 구조에 맞게 가로형/세로형으로 전환 */
+function zonePresetSize(kind, preset) {
+  if (preset === 'v') return kind === 'kitchen' ? { w: 14, h: 34 } : { w: 10, h: 24 };
+  return kind === 'kitchen' ? { w: 30, h: 16 } : { w: 18, h: 10 };
+}
 function defaultTables() {
   return [
     { id: 't1', no: 1, name: 'T1', seats: 4, shape: 'sq4', x: 4.5, y: 9, w: 17.4, h: 24 },
@@ -247,6 +261,7 @@ function freshState() {
     v: APP_VERSION,
     menu: defaultMenu(),
     tables: defaultTables(),
+    zones: defaultZones(),
     tableSeq: 5,
     orders: [],
     seq: { date: '', no: 0 },
@@ -265,8 +280,9 @@ let modal = null;      // 현재 모달
 let opt = null;        // 옵션 모달 상태 { menuId, sizeIdx, optIds, qty }
 let pay = null;        // 결제 모달 상태 { orderId, method, received, step, result, finalize }
 let editForm = null;   // 메뉴 편집 폼 상태
-let tblForm = null;    // 테이블 편집 폼 상태 { tableId, name, seats, shape, err }
-let dragState = null;  // 테이블 드래그 상태
+let tblForm = null;    // 테이블 편집 폼 상태 { tableId, name, seats, shape, w, h, err }
+let zoneForm = null;   // 주방·입구 구역 편집 폼 상태 { kind, w, h, labelKo, labelTh, preset, err }
+let dragState = null;  // 테이블·구역 드래그 상태
 let suppressTableClickUntil = 0;
 let backupBusy = false;
 const uiMsg = { backupResult: null };
@@ -321,6 +337,25 @@ function migrate(s) {
     if (!t.seats) t.seats = tableShape(t).seats;
     if (!t.w) t.w = tableShape(t).w;
     if (!t.h) t.h = tableShape(t).h;
+  });
+  if (!s.zones || typeof s.zones !== 'object') s.zones = defaultZones();
+  const dz = defaultZones();
+  ['kitchen', 'entrance'].forEach(function (k) {
+    const z = (s.zones[k] && typeof s.zones[k] === 'object') ? s.zones[k] : (s.zones[k] = {});
+    const d = dz[k];
+    ['x', 'y', 'w', 'h'].forEach(function (f) { if (typeof z[f] !== 'number' || !isFinite(z[f])) z[f] = d[f]; });
+    if (!z.labelKo) z.labelKo = d.labelKo;
+    if (!z.labelTh) z.labelTh = d.labelTh;
+    z.w = Math.round(clamp(z.w, ZONE_SIZE_LIMITS.w[0], ZONE_SIZE_LIMITS.w[1]) * 10) / 10;
+    z.h = Math.round(clamp(z.h, ZONE_SIZE_LIMITS.h[0], ZONE_SIZE_LIMITS.h[1]) * 10) / 10;
+    z.x = Math.round(clamp(z.x, 0, 100 - z.w) * 10) / 10;
+    z.y = Math.round(clamp(z.y, 0, 100 - z.h) * 10) / 10;
+  });
+  s.tables.forEach(function (t) {
+    t.w = Math.round(clamp(Number(t.w) || tableShape(t).w, TABLE_SIZE_LIMITS.w[0], TABLE_SIZE_LIMITS.w[1]) * 10) / 10;
+    t.h = Math.round(clamp(Number(t.h) || tableShape(t).h, TABLE_SIZE_LIMITS.h[0], TABLE_SIZE_LIMITS.h[1]) * 10) / 10;
+    t.x = Math.round(clamp(Number(t.x) || 0, 0, 100 - t.w) * 10) / 10;
+    t.y = Math.round(clamp(Number(t.y) || 0, 0, 100 - t.h) * 10) / 10;
   });
   if (!Array.isArray(s.orders)) s.orders = [];
   if (!s.seq) s.seq = base.seq;
@@ -574,6 +609,23 @@ function tableHTML(t, editing) {
     editBtns + '</div>';
 }
 
+function zoneHTML(kind, editing) {
+  const z = state.zones[kind];
+  if (!z) return '';
+  const isK = kind === 'kitchen';
+  const vertical = z.h > z.w * 1.6;
+  const pos = 'left:' + z.x + '%;top:' + z.y + '%;width:' + z.w + '%;height:' + z.h + '%';
+  const ico = isK
+    ? '<div class="zone-ico">' + ic('flame', '', 2.0) + '</div>'
+    : ic('door', '', 2.0);
+  const editBtn = editing
+    ? '<button type="button" class="zone-edit" data-action="zone-edit" data-zone="' + kind + '" data-testid="zone-edit-' + kind + '" aria-label="' + esc(T((isK ? '주방' : '입구') + ' 설정', (isK ? 'ตั้งค่าครัว' : 'ตั้งค่าทางเข้า'))) + '">' + ic('edit', '', 2.4) + '</button>'
+    : '';
+  const aria = T((isK ? '주방 구역' : '입구 구역') + (editing ? ' · 끌어서 이동, 탭하면 설정' : ''), (isK ? 'พื้นที่ครัว' : 'ทางเข้า'));
+  return '<div class="zone ' + kind + (vertical ? ' zone-vertical' : '') + (editing ? ' edit' : '') + '" data-zone="' + kind + '" data-testid="zone-' + kind + '" data-action="zone-click" style="' + pos + '" role="button" tabindex="' + (editing ? '0' : '-1') + '" aria-label="' + esc(aria) + '">' +
+    ico + '<div class="zone-txt">' + txb('z', z.labelKo, z.labelTh) + '</div>' + editBtn + '</div>';
+}
+
 function hallHTML() {
   const editing = ui.editing;
   return '<div class="hall-head">' +
@@ -583,7 +635,7 @@ function hallHTML() {
       '<button type="button" class="quick q-delivery" data-action="quick-order" data-type="delivery">' + ic('delivery', '', 2.2) + '<span>+ ' + tx('배달', 'ส่ง') + '</span><small>' + tx('배달 주문', 'จัดส่ง') + '</small></button>' +
       '<button type="button" class="quick q-group" data-action="quick-order" data-type="group">' + ic('group', '', 2.2) + '<span>+ ' + tx('단체주문', 'สั่งกลุ่ม') + '</span><small>' + tx('여러 인분', 'หลายที่') + '</small></button>' +
     '</div>' +
-    '<div class="edit-hint">' + ic('move', '', 2.4) + ' ' + tx('테이블을 끌어서 옮기세요 · 탭하면 이름·형태 변경', 'ลากโต๊ะเพื่อจัดผัง · แตะเพื่อเปลี่ยนชื่อ/รูปทรง') + '</div>' +
+    '<div class="edit-hint">' + ic('move', '', 2.4) + ' ' + tx('테이블·주방·입구를 끌어서 옮기세요 · 탭하면 설정', 'ลากโต๊ะ · ครัว · ทางเข้าเพื่อจัดผัง · แตะเพื่อตั้งค่า') + '</div>' +
     '<button type="button" class="add-table" data-action="add-table">' + ic('plus', '', 2.4) + ' ' + tx('테이블 추가', 'เพิ่มโต๊ะ') + '</button>' +
     '<button type="button" class="toggle ' + (editing ? 'on' : '') + '" data-action="toggle-edit" aria-pressed="' + editing + '">' +
       '<span class="switch"></span>' +
@@ -591,8 +643,8 @@ function hallHTML() {
     '</button>' +
   '</div>' +
   '<div class="floor-wrap"><div class="floor-scroll"><div class="floor" id="floor">' +
-    '<div class="zone kitchen"><div class="zone-ico">' + ic('flame', '', 2.0) + '</div><div>' + txb('z', '주방', 'ครัว · อาหารออกที่นี่') + '</div></div>' +
-    '<div class="zone entrance">' + ic('door', '', 2.0) + '<div>' + txb('z', '입구', 'ทางเข้า') + '</div></div>' +
+    zoneHTML('kitchen', editing) +
+    zoneHTML('entrance', editing) +
     state.tables.map(function (t) { return tableHTML(t, editing); }).join('') +
     '<div class="legend"><span class="lg"><i class="ldot green"></i>' + tx('빈 테이블', 'ว่าง') + '</span><span class="lg"><i class="ldot orange"></i>' + tx('주문·식사 중', 'สั่งแล้ว · กำลังทาน') + '</span></div>' +
   '</div></div></div>';
@@ -1216,11 +1268,61 @@ function editModalHTML() {
   '</div>';
 }
 
+function fmtPct(v) {
+  const n = Math.round(Number(v || 0) * 10) / 10;
+  return (Math.abs(n - Math.round(n)) < 0.01 ? String(Math.round(n)) : n.toFixed(1)) + '%';
+}
+/* 가로·세로 크기(%) 스테퍼 + 슬라이더 공통 컨트롤 (대상: tbl | zone) */
+function sizeControlHTML(target, dim, ko, th, val, min, max) {
+  const key = target + '-' + dim;
+  const label = T(ko, th);
+  const rangeId = target + dim.toUpperCase() + 'Range';
+  return '<div class="size-ctrl" data-size-ctrl="' + key + '">' +
+    '<div class="size-ctrl-head"><span class="sz-lbl">' + esc(label) + '</span><span class="sz-val" data-testid="' + key + '-val">' + esc(fmtPct(val)) + '</span></div>' +
+    '<div class="size-ctrl-row">' +
+      '<button type="button" class="sz-btn" data-action="size-step" data-target="' + target + '" data-dim="' + dim + '" data-dir="-1" data-testid="' + key + '-dec" aria-label="' + esc(label + ' ' + T('줄이기', 'ลด')) + '">' + ic('minus', '', 2.6) + '</button>' +
+      '<input type="range" class="sz-range" id="' + rangeId + '" data-size-range data-target="' + target + '" data-dim="' + dim + '" min="' + min + '" max="' + max + '" step="0.5" value="' + val + '" aria-label="' + esc(label) + '">' +
+      '<button type="button" class="sz-btn" data-action="size-step" data-target="' + target + '" data-dim="' + dim + '" data-dir="1" data-testid="' + key + '-inc" aria-label="' + esc(label + ' ' + T('늘리기', 'เพิ่ม')) + '">' + ic('plus', '', 2.6) + '</button>' +
+    '</div>' +
+  '</div>';
+}
+function sizeLimits(target) { return target === 'tbl' ? TABLE_SIZE_LIMITS : ZONE_SIZE_LIMITS; }
+function sizeForm(target) { return target === 'tbl' ? tblForm : zoneForm; }
+function applySize(target, dim, value) {
+  const f = sizeForm(target);
+  if (!f || (dim !== 'w' && dim !== 'h')) return;
+  const lim = sizeLimits(target)[dim];
+  const v = Math.round(clamp(Number(value) || 0, lim[0], lim[1]) * 10) / 10;
+  f[dim] = v;
+  if (target === 'zone') f.preset = '';
+}
+function updateSizeUI(target) {
+  const f = sizeForm(target);
+  if (!f) return;
+  ['w', 'h'].forEach(function (dim) {
+    const valEl = document.querySelector('[data-testid="' + target + '-' + dim + '-val"]');
+    if (valEl) valEl.textContent = fmtPct(f[dim]);
+    const range = document.getElementById(target + dim.toUpperCase() + 'Range');
+    if (range) range.value = f[dim];
+  });
+  if (target === 'zone') {
+    document.querySelectorAll('[data-action="zone-preset"]').forEach(function (b) {
+      const on = b.dataset.preset === f.preset;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+      const chk = b.querySelector('.so-check');
+      if (chk) chk.style.display = on ? '' : 'none';
+    });
+  }
+}
+
 function tableEditModalHTML() {
   const f = tblForm;
   if (!f) return '';
   const t = state.tables.find(function (x) { return x.id === f.tableId; });
   if (!t) return '';
+  const tw = (typeof f.w === 'number') ? f.w : t.w;
+  const th2 = (typeof f.h === 'number') ? f.h : t.h; 
   return '<div class="overlay" data-overlay="table-edit">' +
     '<div class="modal table-edit-modal" data-testid="table-edit-modal" role="dialog" aria-modal="true" aria-label="' + esc(T('테이블 설정', 'ตั้งค่าโต๊ะ')) + '">' +
       '<div class="m-head">' +
@@ -1243,10 +1345,64 @@ function tableEditModalHTML() {
           '</button>';
         }).join('') +
       '</div>' +
+      '<div class="f-sec-title"><span>' + esc(T('크기 직접 조절', 'ปรับขนาดเอง')) + ' <em>' + esc(T('형태를 고른 뒤 미세 조절', 'เลือกทรงแล้วปรับละเอียด')) + '</em></span></div>' +
+      '<div class="size-ctrls">' +
+        sizeControlHTML('tbl', 'w', '가로 크기', 'ความกว้าง', tw, TABLE_SIZE_LIMITS.w[0], TABLE_SIZE_LIMITS.w[1]) +
+        sizeControlHTML('tbl', 'h', '세로 크기', 'ความสูง', th2, TABLE_SIZE_LIMITS.h[0], TABLE_SIZE_LIMITS.h[1]) +
+      '</div>' +
+      '<div class="size-note">' + esc(T('바닥(홀) 크기의 % 기준 · ' + TABLE_SIZE_LIMITS.w[0] + '~' + TABLE_SIZE_LIMITS.w[1] + '% 사이로 조절할 수 있어요.', 'คิดเป็น % ของพื้นที่ห้อง · ปรับได้ ' + TABLE_SIZE_LIMITS.w[0] + '~' + TABLE_SIZE_LIMITS.w[1] + '%')) + '</div>' +
       (f.err ? '<div class="form-err">' + esc(f.err) + '</div>' : '') +
       '<div class="edit-foot">' +
         '<button type="button" class="btn-second" data-action="tbl-cancel">' + esc(T('취소', 'ยกเลิก')) + '</button>' +
         '<button type="button" class="btn-primary" data-action="tbl-save" data-testid="tbl-save">' + esc(T('저장', 'บันทึก')) + '</button>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+}
+
+function zoneEditModalHTML() {
+  const f = zoneForm;
+  if (!f) return '';
+  const z = state.zones[f.kind];
+  if (!z) return '';
+  const isK = f.kind === 'kitchen';
+  const nameKo = isK ? '주방' : '입구';
+  const nameTh = isK ? 'ครัว' : 'ทางเข้า';
+  const hp = zonePresetSize(f.kind, 'h');
+  const vp = zonePresetSize(f.kind, 'v');
+  const presetBtn = function (key, ko, th, size) {
+    const on = f.preset === key;
+    return '<button type="button" class="zone-preset ' + (on ? 'on' : '') + '" data-action="zone-preset" data-preset="' + key + '" data-testid="zone-preset-' + key + '" aria-pressed="' + on + '">' +
+      '<span class="zp-ico ' + key + '" aria-hidden="true"></span>' +
+      '<span class="shape-txt"><b>' + esc(T(ko, th)) + '</b><small>' + esc(fmtPct(size.w) + ' × ' + fmtPct(size.h)) + '</small></span>' +
+      '<span class="so-check" style="' + (on ? '' : 'display:none') + '">' + ic('check', '', 3) + '</span>' +
+    '</button>';
+  };
+  return '<div class="overlay" data-overlay="zone-edit">' +
+    '<div class="modal zone-edit-modal" data-testid="zone-edit-modal" data-zone-kind="' + f.kind + '" role="dialog" aria-modal="true" aria-label="' + esc(T(nameKo + ' 구역 설정', 'ตั้งค่าพื้นที่ ' + nameTh)) + '">' +
+      '<div class="m-head">' +
+        '<div class="em-title" data-testid="zone-edit-title">' + esc(T(nameKo + ' 구역 설정', 'ตั้งค่าพื้นที่ ' + nameTh)) + '</div>' +
+        '<button type="button" class="m-close" data-action="zone-cancel" aria-label="' + esc(T('닫기', 'ปิด')) + '">' + ic('close', '', 2.4) + '</button>' +
+      '</div>' +
+      '<div class="f-sec-title"><span>' + esc(T('형태 프리셋', 'รูปแบบสำเร็จรูป')) + ' <em>' + esc(T('가로형 ↔ 세로형', 'แนวนอน ↔ แนวตั้ง')) + '</em></span></div>' +
+      '<div class="zone-preset-grid" role="group" aria-label="' + esc(T('구역 형태 프리셋', 'รูปแบบพื้นที่')) + '">' +
+        presetBtn('h', '가로형', 'แนวนอน', hp) +
+        presetBtn('v', '세로형', 'แนวตั้ง', vp) +
+      '</div>' +
+      '<div class="f-sec-title"><span>' + esc(T('가로·세로 크기 직접 조절', 'ปรับความกว้าง · ความสูง')) + ' <em>' + esc(T(ZONE_SIZE_LIMITS.w[0] + '~' + ZONE_SIZE_LIMITS.w[1] + '%', ZONE_SIZE_LIMITS.w[0] + '~' + ZONE_SIZE_LIMITS.w[1] + '%')) + '</em></span></div>' +
+      '<div class="size-ctrls">' +
+        sizeControlHTML('zone', 'w', '가로 너비', 'ความกว้าง', f.w, ZONE_SIZE_LIMITS.w[0], ZONE_SIZE_LIMITS.w[1]) +
+        sizeControlHTML('zone', 'h', '세로 높이', 'ความสูง', f.h, ZONE_SIZE_LIMITS.h[0], ZONE_SIZE_LIMITS.h[1]) +
+      '</div>' +
+      '<div class="size-note">' + esc(T('바닥(홀) 크기의 % 기준이에요. 구역이 홀 밖으로 나가지 않게 위치도 자동으로 맞춰집니다.', 'คิดเป็น % ของพื้นที่ห้อง · ถ้าล้นออกนอกห้อง ระบบจะขยับตำแหน่งให้อัตโนมัติ')) + '</div>' +
+      '<div class="tbl-edit-grid">' +
+        '<div class="field"><label for="zoneLabelKo">' + esc(T('한국어 표시 이름', 'ชื่อภาษาเกาหลี')) + '</label><input id="zoneLabelKo" class="f-input" type="text" maxlength="16" value="' + esc(f.labelKo) + '"></div>' +
+        '<div class="field"><label for="zoneLabelTh">' + esc(T('태국어 표시 이름', 'ชื่อภาษาไทย')) + '</label><input id="zoneLabelTh" class="f-input" type="text" maxlength="28" value="' + esc(f.labelTh) + '"></div>' +
+      '</div>' +
+      (f.err ? '<div class="form-err">' + esc(f.err) + '</div>' : '') +
+      '<div class="edit-foot">' +
+        '<button type="button" class="btn-second" data-action="zone-cancel">' + esc(T('취소', 'ยกเลิก')) + '</button>' +
+        '<button type="button" class="btn-primary" data-action="zone-save" data-testid="zone-save">' + esc(T('저장', 'บันทึก')) + '</button>' +
       '</div>' +
     '</div>' +
   '</div>';
@@ -1316,6 +1472,7 @@ function renderModal() {
     else if (modal.kind === 'confirm') html = confirmModalHTML();
     else if (modal.kind === 'edit-menu') html = editModalHTML();
     else if (modal.kind === 'table-edit') html = tableEditModalHTML();
+    else if (modal.kind === 'zone-edit') html = zoneEditModalHTML();
     else if (modal.kind === 'backup') html = backupModalHTML();
     else if (modal.kind === 'gas') html = gasModalHTML();
     if (!html) { modal = null; pay = null; opt = null; }
@@ -1572,9 +1729,49 @@ function addTable() {
 function openTableEdit(id) {
   const t = state.tables.find(function (x) { return x.id === id; });
   if (!t) return;
-  tblForm = { tableId: id, name: t.name || ('T' + t.no), seats: t.seats || tableShape(t).seats, shape: TABLE_SHAPES[t.shape] ? t.shape : 'sq4', err: '' };
+  const sh = tableShape(t);
+  tblForm = { tableId: id, name: t.name || ('T' + t.no), seats: t.seats || sh.seats, shape: TABLE_SHAPES[t.shape] ? t.shape : 'sq4', w: (Number(t.w) || sh.w), h: (Number(t.h) || sh.h), err: '' };
   modal = { kind: 'table-edit' };
   render();
+}
+function openZoneEdit(kind) {
+  const z = state.zones && state.zones[kind];
+  if (!z) return;
+  zoneForm = { kind: kind, w: z.w, h: z.h, labelKo: z.labelKo || '', labelTh: z.labelTh || '', preset: '', err: '' };
+  ['h', 'v'].forEach(function (p) {
+    const s = zonePresetSize(kind, p);
+    if (Math.abs(s.w - z.w) < 0.05 && Math.abs(s.h - z.h) < 0.05) zoneForm.preset = p;
+  });
+  modal = { kind: 'zone-edit' };
+  render();
+}
+function readZoneFormFromDOM() {
+  if (!zoneForm) return;
+  const lk = document.getElementById('zoneLabelKo');
+  const lt = document.getElementById('zoneLabelTh');
+  if (lk) zoneForm.labelKo = lk.value;
+  if (lt) zoneForm.labelTh = lt.value;
+}
+function saveZoneEdit() {
+  if (!zoneForm) return;
+  readZoneFormFromDOM();
+  const kind = zoneForm.kind;
+  const z = state.zones[kind];
+  if (!z) { modal = null; zoneForm = null; render(); return; }
+  const w = Math.round(clamp(Number(zoneForm.w) || z.w, ZONE_SIZE_LIMITS.w[0], ZONE_SIZE_LIMITS.w[1]) * 10) / 10;
+  const h = Math.round(clamp(Number(zoneForm.h) || z.h, ZONE_SIZE_LIMITS.h[0], ZONE_SIZE_LIMITS.h[1]) * 10) / 10;
+  z.w = w; z.h = h;
+  z.x = Math.round(clamp(z.x, 0, 100 - w) * 10) / 10;
+  z.y = Math.round(clamp(z.y, 0, 100 - h) * 10) / 10;
+  const lk = String(zoneForm.labelKo || '').trim();
+  const lt = String(zoneForm.labelTh || '').trim();
+  if (lk) z.labelKo = lk;
+  if (lt) z.labelTh = lt;
+  const nameKo = kind === 'kitchen' ? '주방' : '입구';
+  const nameTh = kind === 'kitchen' ? 'ครัว' : 'ทางเข้า';
+  modal = null; zoneForm = null;
+  saveState(); render();
+  toast(T(nameKo + ' 구역 저장 · ' + fmtPct(w) + ' × ' + fmtPct(h), 'บันทึกพื้นที่' + nameTh + ' · ' + fmtPct(w) + ' × ' + fmtPct(h)), 'ok');
 }
 function readTableFormFromDOM() {
   if (!tblForm) return;
@@ -1595,9 +1792,12 @@ function saveTableEdit() {
   if (state.tables.some(function (x) { return x.id !== t.id && x.name === name; })) { tblForm.err = T('같은 이름의 테이블이 이미 있어요.', 'มีชื่อโต๊ะนี้อยู่แล้ว'); renderModal(); return; }
   if (!(seats >= 1 && seats <= 20)) { tblForm.err = T('인원 수는 1~20 사이로 입력해 주세요.', 'จำนวนที่นั่งต้องอยู่ระหว่าง 1-20'); renderModal(); return; }
   const sh = TABLE_SHAPES[shape];
-  if (t.shape !== shape) {
+  const w = Math.round(clamp(Number(tblForm.w) || sh.w, TABLE_SIZE_LIMITS.w[0], TABLE_SIZE_LIMITS.w[1]) * 10) / 10;
+  const h = Math.round(clamp(Number(tblForm.h) || sh.h, TABLE_SIZE_LIMITS.h[0], TABLE_SIZE_LIMITS.h[1]) * 10) / 10;
+  const sizeChanged = Math.abs((Number(t.w) || 0) - w) > 0.01 || Math.abs((Number(t.h) || 0) - h) > 0.01;
+  if (t.shape !== shape || sizeChanged) {
     const cx = t.x + t.w / 2, cy = t.y + t.h / 2;
-    t.w = sh.w; t.h = sh.h;
+    t.w = w; t.h = h;
     t.x = Math.round(clamp(cx - t.w / 2, 0, 100 - t.w) * 10) / 10;
     t.y = Math.round(clamp(cy - t.h / 2, 0, 100 - t.h) * 10) / 10;
   }
@@ -1868,12 +2068,40 @@ function handleAction(a, el) {
       if (TABLE_SHAPES[k]) {
         tblForm.shape = k;
         tblForm.seats = TABLE_SHAPES[k].seats;
+        tblForm.w = TABLE_SHAPES[k].w;
+        tblForm.h = TABLE_SHAPES[k].h;
       }
       renderModal();
       break;
     }
     case 'tbl-cancel': modal = null; tblForm = null; render(); break;
     case 'tbl-save': saveTableEdit(); break;
+    case 'size-step': {
+      const target = el.dataset.target, dim = el.dataset.dim;
+      const f = sizeForm(target);
+      if (!f) break;
+      const dir = Number(el.dataset.dir) || 0;
+      applySize(target, dim, (Number(f[dim]) || 0) + dir * 1);
+      updateSizeUI(target);
+      break;
+    }
+    case 'zone-click': {
+      if (!ui.editing) break;
+      if (Date.now() > suppressTableClickUntil) openZoneEdit(el.dataset.zone);
+      break;
+    }
+    case 'zone-edit': if (ui.editing) openZoneEdit(el.dataset.zone); break;
+    case 'zone-preset': {
+      if (!zoneForm) break;
+      readZoneFormFromDOM();
+      const p = el.dataset.preset === 'v' ? 'v' : 'h';
+      const sz = zonePresetSize(zoneForm.kind, p);
+      zoneForm.w = sz.w; zoneForm.h = sz.h; zoneForm.preset = p;
+      renderModal();
+      break;
+    }
+    case 'zone-cancel': modal = null; zoneForm = null; render(); break;
+    case 'zone-save': saveZoneEdit(); break;
     case 'delete-table': {
       const t = state.tables.find(function (x) { return x.id === el.dataset.id; });
       if (!t) break;
@@ -2021,6 +2249,7 @@ function closeOverlayBackdrop(e) {
   else if (kind === 'confirm') { const b = modal && modal.back ? modal.back : null; modal = b || null; render(); }
   else if (kind === 'edit-menu') { modal = null; editForm = null; render(); }
   else if (kind === 'table-edit') { modal = null; tblForm = null; render(); }
+  else if (kind === 'zone-edit') { modal = null; zoneForm = null; render(); }
   else { const back = modal && modal.back ? modal.back : null; modal = back || null; render(); }
 }
 
@@ -2038,6 +2267,13 @@ document.addEventListener('input', function (e) {
   if (t.id === 'cartNote' && sheet) { sheet.ctx.note = t.value; return; }
   if (t.id === 'tblNameInput' && tblForm) { tblForm.name = t.value; return; }
   if (t.id === 'tblSeatsInput' && tblForm) { tblForm.seats = Number(t.value) || 0; return; }
+  if (t.id === 'zoneLabelKo' && zoneForm) { zoneForm.labelKo = t.value; return; }
+  if (t.id === 'zoneLabelTh' && zoneForm) { zoneForm.labelTh = t.value; return; }
+  if (t.matches && t.matches('input[data-size-range]')) {
+    applySize(t.dataset.target, t.dataset.dim, Number(t.value));
+    updateSizeUI(t.dataset.target);
+    return;
+  }
   if (t.closest && t.closest('#editForm')) readEditFormFromDOM();
 });
 
@@ -2056,6 +2292,7 @@ document.addEventListener('keydown', function (e) {
       if (modal.kind === 'confirm') { const b = modal.back || null; modal = b; render(); return; }
       if (modal.kind === 'edit-menu') { modal = null; editForm = null; render(); return; }
       if (modal.kind === 'table-edit') { modal = null; tblForm = null; render(); return; }
+      if (modal.kind === 'zone-edit') { modal = null; zoneForm = null; render(); return; }
       if (modal.kind === 'payment') { if (pay && pay.step === 'success') return; const b = modal.back || null; pay = null; modal = b; render(); return; }
       if (modal.kind === 'option') { opt = null; modal = null; renderModal(); return; }
       const back = modal.back || null; modal = back; render(); return;
@@ -2064,21 +2301,32 @@ document.addEventListener('keydown', function (e) {
   }
 });
 
-/* ---- 테이블 드래그 (마우스 + 터치 포인터) + 편집 모드에서 탭하면 설정 ---- */
+/* ---- 테이블·주방·입구 드래그 (마우스 + 터치 포인터) + 편집 모드에서 탭하면 설정 ---- */
 document.addEventListener('pointerdown', function (e) {
   if (!ui.editing || ui.tab !== 'hall') return;
   if (e.target.closest && e.target.closest('button')) return;
-  const tbl = e.target.closest ? e.target.closest('.tbl') : null;
-  if (!tbl) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   const floor = document.getElementById('floor');
   if (!floor) return;
-  const t = state.tables.find(function (x) { return x.id === tbl.dataset.id; });
-  if (!t) return;
+  const tbl = e.target.closest ? e.target.closest('.tbl') : null;
+  if (tbl) {
+    const t = state.tables.find(function (x) { return x.id === tbl.dataset.id; });
+    if (!t) return;
+    const rect = floor.getBoundingClientRect();
+    dragState = { kind: 'table', el: tbl, item: t, rect: rect, startX: e.clientX, startY: e.clientY, origX: t.x, origY: t.y, origW: t.w, origH: t.h, moved: false, nx: t.x, ny: t.y, tapAt: Date.now() };
+    tbl.classList.add('dragging');
+    try { tbl.setPointerCapture(e.pointerId); } catch (err) { }
+    e.preventDefault();
+    return;
+  }
+  const zn = e.target.closest ? e.target.closest('.zone') : null;
+  if (!zn || !zn.dataset.zone) return;
+  const z = state.zones && state.zones[zn.dataset.zone];
+  if (!z) return;
   const rect = floor.getBoundingClientRect();
-  dragState = { tbl: tbl, t: t, rect: rect, startX: e.clientX, startY: e.clientY, origX: t.x, origY: t.y, moved: false, nx: t.x, ny: t.y, tapAt: Date.now() };
-  tbl.classList.add('dragging');
-  try { tbl.setPointerCapture(e.pointerId); } catch (err) { }
+  dragState = { kind: 'zone', zoneKind: zn.dataset.zone, el: zn, item: z, rect: rect, startX: e.clientX, startY: e.clientY, origX: z.x, origY: z.y, origW: z.w, origH: z.h, moved: false, nx: z.x, ny: z.y, tapAt: Date.now() };
+  zn.classList.add('dragging');
+  try { zn.setPointerCapture(e.pointerId); } catch (err) { }
   e.preventDefault();
 });
 document.addEventListener('pointermove', function (e) {
@@ -2087,28 +2335,28 @@ document.addEventListener('pointermove', function (e) {
   const dy = (e.clientY - dragState.startY) / dragState.rect.height * 100;
   if (!dragState.moved && Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) < 4) return;
   dragState.moved = true;
-  const t = dragState.t;
-  dragState.nx = Math.round(Math.max(0, Math.min(100 - t.w, dragState.origX + dx)) * 10) / 10;
-  dragState.ny = Math.round(Math.max(0, Math.min(100 - t.h, dragState.origY + dy)) * 10) / 10;
-  dragState.tbl.style.left = dragState.nx + '%';
-  dragState.tbl.style.top = dragState.ny + '%';
+  dragState.nx = Math.round(Math.max(0, Math.min(100 - dragState.origW, dragState.origX + dx)) * 10) / 10;
+  dragState.ny = Math.round(Math.max(0, Math.min(100 - dragState.origH, dragState.origY + dy)) * 10) / 10;
+  dragState.el.style.left = dragState.nx + '%';
+  dragState.el.style.top = dragState.ny + '%';
 });
 function endDrag() {
   if (!dragState) return;
   const d = dragState;
   dragState = null;
-  d.tbl.classList.remove('dragging');
+  d.el.classList.remove('dragging');
   if (d.moved) {
-    d.t.x = d.nx; d.t.y = d.ny;
+    d.item.x = d.nx; d.item.y = d.ny;
     suppressTableClickUntil = Date.now() + 350;
     saveState(); render();
   } else {
     suppressTableClickUntil = Date.now() + 350;
-    openTableEdit(d.t.id);
+    if (d.kind === 'zone') openZoneEdit(d.zoneKind);
+    else openTableEdit(d.item.id);
   }
 }
 document.addEventListener('pointerup', endDrag);
-document.addEventListener('pointercancel', function () { if (dragState) { dragState.tbl.classList.remove('dragging'); dragState = null; } });
+document.addEventListener('pointercancel', function () { if (dragState) { dragState.el.classList.remove('dragging'); dragState = null; } });
 
 /* ------------------------------ 시작 ------------------------------ */
 function boot() {

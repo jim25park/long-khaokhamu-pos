@@ -213,9 +213,15 @@ body.editing .add-table { display: flex; }
   background-image: radial-gradient(#D9C9B3 1.7px, transparent 1.9px);
   background-size: 24px 24px;
 }
-.zone { position: absolute; display: flex; align-items: center; border-radius: 18px; pointer-events: none; }
+.zone {
+  position: absolute; display: flex; align-items: center; border-radius: 18px; pointer-events: none;
+  user-select: none; -webkit-user-select: none;
+}
+.zone > .zone-txt { min-width: 0; overflow: hidden; }
+.zone > .zone-ico { flex: 0 0 auto; }
+.zone .z-ko, .zone .z-th { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kitchen {
-  left: 72.6%; top: 3%; width: 25.4%; height: 21.5%; padding: 0 16px;
+  padding: 0 16px;
   justify-content: center; gap: 12px;
   background: repeating-linear-gradient(135deg, #F9EEE0 0 12px, #F3E3CD 12px 24px);
   border: 2px dashed #D2A47C;
@@ -229,13 +235,31 @@ body.editing .add-table { display: flex; }
 .zone .z-ko { font-size: 19px; font-weight: 900; color: #9A4A16; letter-spacing: -.02em; line-height: 1.15; }
 .zone .z-th { font-size: 12.5px; color: #B07445; font-weight: 600; margin-top: 2px; white-space: nowrap; }
 .entrance {
-  left: 2.6%; top: 86.5%; height: 9%; padding: 0 16px 0 12px; gap: 8px;
+  padding: 0 16px 0 12px; gap: 8px;
   background: #FFFFFF; border: 2px solid #A6D2B3; color: #1B6A46;
   box-shadow: 0 4px 10px rgba(30, 107, 71, .13);
 }
-.entrance svg { width: 26px; height: 26px; }
+.entrance svg { width: 26px; height: 26px; flex: 0 0 auto; }
 .entrance .z-ko { font-size: 15px; color: #1B6A46; }
 .entrance .z-th { font-size: 11.5px; color: #4C8B68; margin-top: 0; }
+/* 세로형 구역(세로 프리셋 또는 세로로 긴 비율) */
+.zone.zone-vertical { flex-direction: column; justify-content: center; text-align: center; gap: 6px; padding: 6px; }
+.zone.zone-vertical .z-ko { font-size: 15px; }
+.zone.zone-vertical .z-th { font-size: 10.5px; white-space: normal; line-height: 1.15; margin-top: 1px; }
+.zone.zone-vertical.kitchen .zone-ico { width: 36px; height: 36px; border-radius: 10px; }
+.zone.zone-vertical.kitchen .zone-ico svg { width: 20px; height: 20px; }
+.zone.zone-vertical.entrance svg { width: 20px; height: 20px; }
+/* 편집 모드: 주방·입구 구역 이동/크기 편집 */
+body.editing .zone { pointer-events: auto; cursor: grab; touch-action: none; outline: 2px dashed rgba(226, 87, 30, .42); outline-offset: 4px; z-index: 5; }
+body.editing .zone:hover { filter: brightness(1.02); }
+.zone.dragging { z-index: 20; cursor: grabbing !important; outline: none !important; box-shadow: 0 0 0 3px #FFF7EE, 0 0 0 6px #E2571E, 0 14px 24px rgba(120, 60, 20, .28); }
+.zone-edit {
+  display: none; position: absolute; right: -11px; bottom: -11px; width: 30px; height: 30px; border-radius: 50%;
+  background: #FFFFFF; border: 2px solid var(--orange-2); color: var(--orange-2);
+  align-items: center; justify-content: center; box-shadow: 0 3px 8px rgba(120, 50, 10, .25); z-index: 2;
+}
+.zone-edit svg { width: 15px; height: 15px; }
+body.editing .zone-edit { display: flex; }
 
 .tbl {
   position: absolute; border-radius: 20px; padding: 11px 13px;
@@ -929,7 +953,7 @@ body.has-overlay .toast-root { bottom: auto; top: 14px; }
   .floor-wrap { flex: 0 0 auto; padding: 0 12px 12px; height: auto; }
   .floor-scroll { height: 500px; overflow-x: auto; overflow-y: hidden; border-radius: 20px; -webkit-overflow-scrolling: touch; }
   .floor { width: 820px; height: 500px; border-radius: 20px; }
-  .tbl { padding: 8px 9px; border-radius: 15px; min-width: 148px; }
+  .tbl { padding: 8px 9px; border-radius: 15px; min-width: 0; }
   .t-name { font-size: 14.5px; }
   .t-sub { font-size: 10px; }
   .st-pill { font-size: 10px; padding: 3px 6px; }
@@ -948,10 +972,14 @@ body.has-overlay .toast-root { bottom: auto; top: 14px; }
   .kitchen .zone-ico svg { width: 19px; height: 19px; }
   .zone .z-ko { font-size: 14px; }
   .zone .z-th { font-size: 9.5px; }
-  .entrance { height: 42px; padding: 0 10px 0 9px; gap: 6px; }
+  .zone.zone-vertical .z-ko { font-size: 12px; }
+  .zone.zone-vertical .z-th { font-size: 9px; }
+  .entrance { padding: 0 10px 0 9px; gap: 6px; }
   .entrance svg { width: 18px; height: 18px; }
   .entrance .z-ko { font-size: 12px; }
   .entrance .z-th { font-size: 9.5px; }
+  .zone-edit { width: 26px; height: 26px; right: -9px; bottom: -11px; }
+  .zone-edit svg { width: 13px; height: 13px; }
   .legend { right: 10px; bottom: 10px; padding: 6px 10px; gap: 10px; border-radius: 11px; }
   .lg { font-size: 10.5px; gap: 5px; }
   .lg .th { display: none; }
@@ -1207,6 +1235,28 @@ body.editing .tbl { cursor: grab; }
 .shape-ico.rect6 { width: 44px; height: 20px; border-radius: 4px; }
 .shape-ico.round { width: 28px; height: 28px; border-radius: 50%; }
 
+/* 구역(주방·입구) 설정 모달 + 크기(가로·세로 %) 조절 컨트롤 */
+.zone-edit-modal { width: 560px; }
+.zone-edit-modal .em-title { font-size: 22px; font-weight: 900; letter-spacing: -.02em; }
+.zone-preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 8px; }
+.zone-preset { position: relative; display: flex; align-items: center; gap: 10px; min-height: 62px; padding: 8px 12px; border-radius: 14px; border: 2px solid #E7DAC8; background: #FFFCF7; text-align: left; }
+.zone-preset.on { border-color: var(--orange-2); background: #FFF3E8; box-shadow: 0 0 0 3px rgba(226, 87, 30, .12); }
+.zone-preset .zp-ico { flex: 0 0 auto; display: block; background: #F1E1CC; border: 2px solid #C99B6A; border-radius: 4px; }
+.zone-preset .zp-ico.h { width: 40px; height: 24px; }
+.zone-preset .zp-ico.v { width: 24px; height: 40px; }
+.zone-preset .shape-txt b { display: block; font-size: 15px; font-weight: 900; }
+.zone-preset .shape-txt small { display: block; font-size: 11.5px; color: var(--muted); font-weight: 600; margin-top: 1px; }
+.size-ctrls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.size-ctrl { border: 1.5px solid #EADFD0; border-radius: 14px; background: #FFFCF7; padding: 10px 12px; min-width: 0; }
+.size-ctrl-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.sz-lbl { font-size: 13.5px; font-weight: 900; color: #5E5046; }
+.sz-val { font-size: 16px; font-weight: 900; color: var(--orange-deep); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.size-ctrl-row { display: flex; align-items: center; gap: 8px; }
+.sz-btn { width: 40px; height: 40px; flex: 0 0 auto; border-radius: 11px; border: 2px solid #E6D6BF; background: #FFFFFF; color: #5E5046; display: flex; align-items: center; justify-content: center; }
+.sz-btn svg { width: 16px; height: 16px; }
+.sz-range { flex: 1; min-width: 0; width: 100%; accent-color: var(--orange-2); height: 28px; }
+.size-note { margin-top: 8px; font-size: 12px; color: var(--muted); font-weight: 600; line-height: 1.35; }
+
 /* 후불 결제 시 '결제와 함께 최종 완료' 옵션 */
 .pay-finalize { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 12px; padding: 10px 13px; border-radius: 13px; background: #FFF3E8; border: 1.5px solid #F3C9A6; cursor: pointer; }
 .pay-finalize input { width: 21px; height: 21px; accent-color: var(--orange); flex: 0 0 auto; }
@@ -1223,6 +1273,16 @@ body.editing .tbl { cursor: grab; }
   .shape-grid { grid-template-columns: 1fr 1fr; }
   .shape-opt { min-height: 54px; padding: 6px 8px; gap: 7px; }
   .shape-opt .shape-txt b { font-size: 13px; }
+  .zone-edit-modal { width: 100%; }
+  .zone-edit-modal .em-title { font-size: 19px; }
+  .zone-preset { min-height: 54px; padding: 6px 8px; gap: 7px; }
+  .zone-preset .shape-txt b { font-size: 13px; }
+  .zone-preset .zp-ico.h { width: 32px; height: 20px; }
+  .zone-preset .zp-ico.v { width: 20px; height: 32px; }
+  .size-ctrls { grid-template-columns: 1fr; gap: 8px; }
+  .size-ctrl { padding: 8px 10px; }
+  .sz-btn { width: 42px; height: 42px; }
+  .sz-range { height: 34px; }
   .pay-finalize span { font-size: 13px; }
   .pay-finalize small { padding-left: 0; }
 }
@@ -1269,3 +1329,9 @@ body.editing .tbl { cursor: grab; }
 }
 
 .oc-btn.serve.long .oc-lbl { font-size: 14px; line-height: 1.2; }
+
+/* 작은 크기로 줄인 테이블: 내용이 이웃으로 넘치지 않게 말줄임 */
+.tbl-top, .tbl-mid, .tbl-mid-empty, .tbl-bot { min-width: 0; }
+.tbl-top > div { min-width: 0; }
+.tbl .t-name, .tbl .t-sub, .tbl .t-menu, .tbl .t-amt, .tbl .elapsed-t, .tbl .st-pill { overflow: hidden; text-overflow: ellipsis; }
+.tbl .tbl-mid-empty > span:last-child { overflow: hidden; text-overflow: ellipsis; }
