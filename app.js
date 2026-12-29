@@ -238,10 +238,16 @@ const TABLE_SIZE_LIMITS = { w: [8, 55], h: [8, 55] };
 const ZONE_SIZE_LIMITS = { w: [6, 95], h: [6, 95] };
 function defaultZones() {
   return {
-    kitchen: { x: 72.6, y: 3, w: 25.4, h: 21.5, labelKo: '주방', labelTh: 'ครัว · อาหารออกที่นี่' },
-    entrance: { x: 2.6, y: 86.5, w: 14, h: 9, labelKo: '입구', labelTh: 'ทางเข้า' }
+    kitchen: { x: 72.6, y: 3, w: 25.4, h: 21.5, visible: false, labelKo: '주방', labelTh: 'ครัว · อาหารออกที่นี่' },
+    entrance: { x: 2.6, y: 86.5, w: 14, h: 9, visible: false, labelKo: '입구', labelTh: 'ทางเข้า' }
   };
 }
+/* 주방·입구 구역은 기본 화면에서 숨김(visible:false). 메뉴 · 설정의 토글로 다시 켤 수 있다. */
+function zoneVisible(kind) {
+  const z = state && state.zones && state.zones[kind];
+  return !!z && z.visible !== false;
+}
+const ZONES_HIDE_REV = 5; // 이 개정 이상이면 사용자가 켠 표시 상태를 그대로 존중한다.
 /* 주방·입구 구역 프리셋 — 가게 구조에 맞게 가로형/세로형으로 전환 */
 function zonePresetSize(kind, preset) {
   if (preset === 'v') return kind === 'kitchen' ? { w: 14, h: 34 } : { w: 10, h: 24 };
@@ -262,6 +268,7 @@ function freshState() {
     menu: defaultMenu(),
     tables: defaultTables(),
     zones: defaultZones(),
+    zonesRev: ZONES_HIDE_REV,
     tableSeq: 5,
     orders: [],
     seq: { date: '', no: 0 },
@@ -340,9 +347,13 @@ function migrate(s) {
   });
   if (!s.zones || typeof s.zones !== 'object') s.zones = defaultZones();
   const dz = defaultZones();
+  // v5 마이그레이션: 이전 저장 상태에서는 주방·입구를 기본 화면에서 숨김(false)으로 한 번 전환한다.
+  // 한 번 전환한 뒤에는(사용자가 설정에서 토글한 값) 그대로 유지한다.
+  const forceHideZones = !(Number(s.zonesRev) >= ZONES_HIDE_REV);
   ['kitchen', 'entrance'].forEach(function (k) {
     const z = (s.zones[k] && typeof s.zones[k] === 'object') ? s.zones[k] : (s.zones[k] = {});
     const d = dz[k];
+    if (forceHideZones || typeof z.visible !== 'boolean') z.visible = false;
     ['x', 'y', 'w', 'h'].forEach(function (f) { if (typeof z[f] !== 'number' || !isFinite(z[f])) z[f] = d[f]; });
     if (!z.labelKo) z.labelKo = d.labelKo;
     if (!z.labelTh) z.labelTh = d.labelTh;
@@ -351,6 +362,7 @@ function migrate(s) {
     z.x = Math.round(clamp(z.x, 0, 100 - z.w) * 10) / 10;
     z.y = Math.round(clamp(z.y, 0, 100 - z.h) * 10) / 10;
   });
+  s.zonesRev = ZONES_HIDE_REV;
   s.tables.forEach(function (t) {
     t.w = Math.round(clamp(Number(t.w) || tableShape(t).w, TABLE_SIZE_LIMITS.w[0], TABLE_SIZE_LIMITS.w[1]) * 10) / 10;
     t.h = Math.round(clamp(Number(t.h) || tableShape(t).h, TABLE_SIZE_LIMITS.h[0], TABLE_SIZE_LIMITS.h[1]) * 10) / 10;
@@ -611,7 +623,7 @@ function tableHTML(t, editing) {
 
 function zoneHTML(kind, editing) {
   const z = state.zones[kind];
-  if (!z) return '';
+  if (!z || z.visible === false) return '';
   const isK = kind === 'kitchen';
   const vertical = z.h > z.w * 1.6;
   const pos = 'left:' + z.x + '%;top:' + z.y + '%;width:' + z.w + '%;height:' + z.h + '%';
@@ -626,6 +638,14 @@ function zoneHTML(kind, editing) {
     ico + '<div class="zone-txt">' + txb('z', z.labelKo, z.labelTh) + '</div>' + editBtn + '</div>';
 }
 
+function hallEditHint() {
+  const k = zoneVisible('kitchen'), e = zoneVisible('entrance');
+  if (k && e) return tx('테이블·주방·입구를 끌어서 옮기세요 · 탭하면 설정', 'ลากโต๊ะ · ครัว · ทางเข้าเพื่อจัดผัง · แตะเพื่อตั้งค่า');
+  if (k) return tx('테이블·주방을 끌어서 옮기세요 · 탭하면 설정', 'ลากโต๊ะ · ครัวเพื่อจัดผัง · แตะเพื่อตั้งค่า');
+  if (e) return tx('테이블·입구를 끌어서 옮기세요 · 탭하면 설정', 'ลากโต๊ะ · ทางเข้าเพื่อจัดผัง · แตะเพื่อตั้งค่า');
+  return tx('테이블을 끌어서 옮기세요 · 탭하면 크기/형태 설정', 'ลากโต๊ะเพื่อจัดผัง · แตะเพื่อตั้งค่าขนาด/รูปแบบ');
+}
+
 function hallHTML() {
   const editing = ui.editing;
   return '<div class="hall-head">' +
@@ -635,7 +655,7 @@ function hallHTML() {
       '<button type="button" class="quick q-delivery" data-action="quick-order" data-type="delivery">' + ic('delivery', '', 2.2) + '<span>+ ' + tx('배달', 'ส่ง') + '</span><small>' + tx('배달 주문', 'จัดส่ง') + '</small></button>' +
       '<button type="button" class="quick q-group" data-action="quick-order" data-type="group">' + ic('group', '', 2.2) + '<span>+ ' + tx('단체주문', 'สั่งกลุ่ม') + '</span><small>' + tx('여러 인분', 'หลายที่') + '</small></button>' +
     '</div>' +
-    '<div class="edit-hint">' + ic('move', '', 2.4) + ' ' + tx('테이블·주방·입구를 끌어서 옮기세요 · 탭하면 설정', 'ลากโต๊ะ · ครัว · ทางเข้าเพื่อจัดผัง · แตะเพื่อตั้งค่า') + '</div>' +
+    '<div class="edit-hint" data-testid="edit-hint">' + ic('move', '', 2.4) + ' ' + hallEditHint() + '</div>' +
     '<button type="button" class="add-table" data-action="add-table">' + ic('plus', '', 2.4) + ' ' + tx('테이블 추가', 'เพิ่มโต๊ะ') + '</button>' +
     '<button type="button" class="toggle ' + (editing ? 'on' : '') + '" data-action="toggle-edit" aria-pressed="' + editing + '">' +
       '<span class="switch"></span>' +
@@ -821,6 +841,11 @@ function settingsHTML() {
     const on = L === val;
     return '<button type="button" class="' + (on ? 'on' : '') + '" data-action="set-lang" data-lang="' + val + '" data-testid="' + testid + '" aria-pressed="' + on + '">' + label + '</button>';
   };
+  const zoneBtn = function (k, ko, th) {
+    const on = zoneVisible(k);
+    return '<button type="button" class="so-switch zone-toggle ' + (on ? 'on' : '') + '" data-action="toggle-zone-visible" data-zone="' + k + '" data-testid="zone-toggle-' + k + '" aria-pressed="' + on + '">' +
+      '<i></i>' + tx(ko, th) + '</button>';
+  };
   return '<div class="settings-body">' +
     '<section class="panel lang-panel" aria-label="' + esc(T('화면 언어', 'ภาษาของหน้าจอ')) + '">' +
       '<div class="panel-head">' +
@@ -832,6 +857,16 @@ function settingsHTML() {
         langBtn('both', '한·태 병기', 'lang-both') +
       '</div>' +
       '<div class="set-help">' + tx('기본은 한국어입니다. 태국어만 또는 한·태 병기로 바꾸면 메뉴판·버튼·안내가 선택한 언어로 바뀌며 이 기기에 저장됩니다.', 'ค่าเริ่มต้นเป็นภาษาเกาหลี เปลี่ยนเป็นภาษาไทยหรือแสดงสองภาษาได้ เมนู ปุ่ม และข้อความจะเปลี่ยนตามและบันทึกในเครื่องนี้') + '</div>' +
+    '</section>' +
+    '<section class="panel display-panel" data-testid="zone-display-panel" aria-label="' + esc(T('매장 배치 표시', 'แสดงพื้นที่ร้าน')) + '">' +
+      '<div class="panel-head">' +
+        '<div>' + txb('pn', '매장 배치 표시', 'แสดงครัว · ทางเข้า') + '</div>' +
+      '</div>' +
+      '<div class="zone-toggle-row" role="group" aria-label="' + esc(T('주방·입구 표시', 'แสดงครัว · ทางเข้า')) + '">' +
+        zoneBtn('kitchen', '주방 표시', 'แสดงครัว') +
+        zoneBtn('entrance', '입구 표시', 'แสดงทางเข้า') +
+      '</div>' +
+      '<div class="set-help">' + tx('기본은 숨김입니다. 켜면 홀 화면에 주방·입구 구역이 나타나고, 테이블 위치 편집에서 끌어서 옮기거나 탭해서 크기·방향을 바꿀 수 있어요.', 'ค่าเริ่มต้นซ่อนอยู่ เปิดเพื่อให้พื้นที่ครัว · ทางเข้าปรากฏในหน้าร้าน แล้วลากย้ายหรือแตะเพื่อตั้งค่าขนาด/ทิศทางในโหมดจัดผังโต๊ะ') + '</div>' +
     '</section>' +
     '<section class="panel" aria-label="' + esc(T('메뉴 관리', 'จัดการเมนู')) + '">' +
       '<div class="panel-head">' +
@@ -2059,6 +2094,18 @@ function handleAction(a, el) {
       break;
     }
     case 'toggle-edit': ui.editing = !ui.editing; render(); break;
+    case 'toggle-zone-visible': {
+      const k = el.dataset.zone;
+      if (k !== 'kitchen' && k !== 'entrance') break;
+      const z = state.zones && state.zones[k];
+      if (!z) break;
+      z.visible = z.visible === false;
+      saveState(); render();
+      const isK = k === 'kitchen';
+      toast(T((isK ? '주방' : '입구') + (z.visible ? ' 표시를 켰어요 · 홀 화면에 나타납니다' : ' 표시를 껐어요 · 홀 화면에서 숨겼습니다'),
+        (isK ? 'ครัว' : 'ทางเข้า') + (z.visible ? ' แสดงในหน้าร้านแล้ว' : ' ซ่อนจากหน้าร้านแล้ว')), 'ok');
+      break;
+    }
     case 'add-table': addTable(); break;
     case 'table-edit': if (ui.editing) openTableEdit(el.dataset.id); break;
     case 'tbl-shape': {
