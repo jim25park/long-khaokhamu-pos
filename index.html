@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#D9480F">
+  <meta name="description" content="롱카오카무(ลองข้าวขาหมู) 식당용 오프라인 독립형 POS — 주문, 테이블, 결제, 매출, 백업">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="롱카오카무 POS">
+  <title>롱카오카무 POS</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
+            <path d="M6 15h20c0 6.2-4.4 10-10 10S6 21.2 6 15Z" fill="#FFFFFF"/>
+            <path d="M4 15h24" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
+            <path d="M11 5.5c-1.2 1.6 1.2 2.6 0 4.2M16 4.5c-1.2 1.6 1.2 2.6 0 4.2M21 5.5c-1.2 1.6 1.2 2.6 0 4.2" stroke="#FFE0C2" stroke-width="2" stroke-linecap="round"/>
+            <ellipse cx="12.5" cy="20" rx="3" ry="1.6" fill="#E2571E" opacity=".55"/>
+            <circle cx="19.5" cy="19.5" r="2.3" fill="#FFD9B0" opacity=".8"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-ko" id="brandKo">롱카오카무</div>
+          <div class="brand-th" id="brandTh">프래 롱군 · อ.ลอง แพร่</div>
+        </div>
+      </div>
+      <nav class="tabs" id="tabs" aria-label="주요 메뉴"></nav>
+      <div class="sync" id="syncBox">
+        <span class="sync-dot" id="syncDot"></span>
+        <div class="sync-text">
+          <div class="s-ko" id="syncTitle">온라인 저장됨</div>
+          <div class="s-th" id="syncSub">ออนไลน์ · บันทึกแล้ว</div>
+        </div>
+        <button class="sync-btn" id="backupBtn" type="button" data-action="open-backup"></button>
+      </div>
+    </header>
+    <main class="main" id="main">
+      <section class="view" id="view-hall" data-view="hall" aria-label="홀 · 주문"></section>
+      <section class="view" id="view-orders" data-view="orders" aria-label="전체 주문"></section>
+      <section class="view" id="view-sales" data-view="sales" aria-label="오늘 매출"></section>
+      <section class="view" id="view-menu" data-view="menu" aria-label="메뉴 · 설정"></section>
+    </main>
+  </div>
+  <div id="sheetRoot"></div>
+  <div id="modalRoot"></div>
+  <div id="toastRoot" class="toast-root" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
